@@ -117,7 +117,7 @@ def test_schema_follows_strict_mode_rules():
 
 def test_every_expected_line_is_really_in_the_sample_pdfs():
     for name, answer in ANSWERS.items():
-        assert extract.unsupported_lines(answer, extract.pdf_text((web.SAMPLES / name).read_bytes())) == []
+        assert extract.check_against_pdf(answer, extract.pdf_text((web.SAMPLES / name).read_bytes())) == []
 
 
 def test_invented_lines_are_flagged():
@@ -126,6 +126,14 @@ def test_invented_lines_are_flagged():
     client, _ = fake_groq(message(answer.model_dump_json()))
     _, warnings = extract.extract_quote(SAVANNA, REQUEST, client)
     assert len(warnings) == 1 and "not found in the PDF" in warnings[0]
+
+
+def test_misread_pack_size_is_flagged():
+    answer = ANSWERS["savanna.pdf"].model_copy(deep=True)
+    answer.lines[1].pack_size = 100  # the quote says "tin of 1000"
+    client, _ = fake_groq(message(answer.model_dump_json()))
+    _, warnings = extract.extract_quote(SAVANNA, REQUEST, client)
+    assert len(warnings) == 1 and "pack size of 100" in warnings[0]
 
 
 @pytest.mark.parametrize("body,status,text", [

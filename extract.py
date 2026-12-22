@@ -51,14 +51,29 @@ def build_prompt(text, request_items):
             f"Extract this supplier's quote:\n<quote>\n{text}\n</quote>")
 
 
-def unsupported_lines(quote, text):
-    """Flag any line whose quoted wording isn't really in the PDF, in case the model made it up."""
+def pack_size_is_supported(line):
+    """True if the pack size is in the wording, directly or as a product such as 10 x 100."""
+    if line.pack_size in (None, 1):
+        return True
+    wording = f"{line.source_text} {line.description}"
+    numbers = {int(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})+|\d+", wording)}
+    products = {int(a) * int(b) for a, b in re.findall(r"(\d+)\s*[x×*]\s*(\d+)", wording, re.IGNORECASE)}
+    return line.pack_size in numbers | products
+
+
+def check_against_pdf(quote, text):
+    """Flag anything the AI may have made up or misread."""
     def plain(s):
         return re.sub(r"[^a-z0-9]", "", s.lower())
 
-    document = plain(text)
-    return [f"{line.description}: the AI's quoted wording was not found in the PDF. Check this line by hand"
-            for line in quote.lines if not plain(line.source_text) or plain(line.source_text) not in document]
+    document, warnings = plain(text), []
+    for line in quote.lines:
+        if not plain(line.source_text) or plain(line.source_text) not in document:
+            warnings.append(f"{line.description}: the AI's quoted wording was not found in the PDF. Check this line by hand")
+        elif not pack_size_is_supported(line):
+            warnings.append(f"{line.description}: the AI read a pack size of {line.pack_size:,}, "
+                            "but the quote doesn't show that number. Check this line by hand")
+    return warnings
 
 
 def extract_quote(pdf_bytes, request_items, client=None):
@@ -92,4 +107,4 @@ def extract_quote(pdf_bytes, request_items, client=None):
         raise ExtractionError("Could not reach the AI service. Try again.") from e
     except groq.GroqError as e:  # raised when GROQ_API_KEY is missing
         raise ExtractionError("No AI key is set up. See the README.") from e
-    return quote, unsupported_lines(quote, text)
+    return quote, check_against_pdf(quote, text)

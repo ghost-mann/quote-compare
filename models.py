@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class QuoteLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # First on purpose: the AI copies the wording before it picks out the numbers.
+    source_text: str = Field(description="The words in the quote this line came from, copied exactly")
     description: str = Field(description="Item as written in the quote")
     request_item: Optional[int] = Field(description="Number of the matching requested item, or null if none matches")
     quantity: Optional[float] = Field(description="Number of packs quoted, in the unit the price applies to")
@@ -17,7 +19,6 @@ class QuoteLine(BaseModel):
     line_total: Optional[float] = Field(description="Line total exactly as printed, even if it looks wrong")
     shelf_life: Optional[str] = Field(description="Shelf life or expiry date as written")
     page: Optional[int] = Field(description="PDF page number, starting at 1")
-    source_text: str = Field(description="The words in the quote this line came from, copied exactly")
 
 
 class Quote(BaseModel):
