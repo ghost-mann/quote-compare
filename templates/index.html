@@ -23,6 +23,7 @@ textarea, input[type=text] { width:100%; font:inherit; padding:8px; border:1px s
 button { font:inherit; font-weight:600; padding:10px 16px; border-radius:4px; border:1px solid var(--good); background:var(--paper); color:var(--good); cursor:pointer; }
 button.main { background:var(--good); color:#fff; }
 button:disabled { opacity:.6; cursor:wait; }
+a { color:var(--good); }
 :focus-visible { outline:3px solid #2b7fd1; outline-offset:2px; }
 .note { border-radius:6px; padding:12px 16px; margin:20px 0 0; background:var(--warn-bg); color:var(--warn); }
 .scroll { overflow-x:auto; background:var(--paper); border:1px solid var(--line); border-radius:6px; }
@@ -60,13 +61,15 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
       <small>Example rates. Enter today's rates before you rely on the result.</small>
     </div>
   </div>
-  <label for="quotes">Supplier quotes (PDF, up to 6)</label>
+  <label for="quotes">Your own quotes (optional)</label>
+  <small>Up to 3 PDFs, 10 pages each, 4 MB in total. This is a demo, so don't upload confidential quotes. The app sends PDFs to the Claude API and doesn't save them.</small>
   <input type="file" id="quotes" name="quotes" accept="application/pdf" multiple>
   <div class="actions">
-    <button class="main" name="source" value="upload">Compare my quotes</button>
-    <button name="source" value="samples">Read the 3 sample quotes with Claude</button>
+    <button class="main" name="source" value="samples">Read the 3 sample quotes with AI</button>
+    <button name="source" value="upload">Compare my quotes</button>
     <button name="source" value="preview">Preview without AI</button>
   </div>
+  <p class="muted" style="margin:14px 0 0">Sample quotes: <a href="/samples/savanna.pdf">Savanna</a>, <a href="/samples/danube.pdf">Danube</a>, <a href="/samples/lakeside.pdf">Lakeside</a>. The suppliers are fictional.</p>
   <p class="muted" id="status" role="status" style="margin:12px 0 0"></p>
 </form>
 
@@ -99,6 +102,7 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
 </section>{% endfor %}
 </div>
 {% endif %}
+<p class="muted" style="margin-top:32px">Built by <a href="https://github.com/ghost-mann/quote-compare">ghost-mann</a></p>
 </main>
 <script>
 document.querySelector('form').addEventListener('submit', e => {

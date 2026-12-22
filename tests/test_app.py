@@ -5,6 +5,7 @@ from datetime import date
 import anthropic
 import httpx2
 import pytest
+from pypdf import PdfWriter
 
 import app as web
 import extract
@@ -101,7 +102,7 @@ def test_request_sends_pdf_and_schema_and_returns_a_quote():
     client, sent = fake_claude(message(answer.model_dump_json()))
     assert extract.extract_quote(b"%PDF-test", REQUEST, client) == answer
     body = sent[0]
-    assert body["model"] == "claude-opus-5-6"
+    assert body["model"] == "claude-haiku-5-5"
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert body["output_config"]["effort"] == "medium"
     assert body["messages"][0]["content"][0]["source"]["media_type"] == "application/pdf"
@@ -122,8 +123,19 @@ def test_bad_answers_become_clear_errors(body, status):
         extract.extract_quote(b"%PDF-test", REQUEST, client)
 
 
+def pdf(pages=1, title="x"):
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(100, 100)
+    writer.add_metadata({"/Title": title})
+    out = io.BytesIO()
+    writer.write(out)
+    return io.BytesIO(out.getvalue())
+
+
 @pytest.fixture
 def client():
+    web.recent_runs.clear()
     return web.app.test_client()
 
 
@@ -147,6 +159,9 @@ def test_preview_is_labelled_as_not_ai(client):
     ({"KES": "nan"}, "KES rate must be above 0"),
     ({}, "Choose at least one PDF"),
     ({"quotes": (io.BytesIO(b"hello"), "notes.pdf")}, "notes.pdf is not a PDF"),
+    ({"quotes": (io.BytesIO(b"%PDF-1.4 broken"), "bad.pdf")}, "bad.pdf could not be opened"),
+    ({"quotes": (pdf(11), "long.pdf")}, "long.pdf has 11 pages"),
+    ({"quotes": [(pdf(), f"{n}.pdf") for n in range(4)]}, "up to 3 quotes"),
 ])
 def test_bad_input_is_explained(client, form, text):
     response = post(client, source="upload", **form)
@@ -155,12 +170,12 @@ def test_bad_input_is_explained(client, form, text):
 
 def test_one_unreadable_quote_does_not_lose_the_others(client, monkeypatch):
     def fake(data, items):
-        if b"bad" in data:
+        if b"unreadable" in data:
             raise extract.ExtractionError("could not be read")
         return ANSWERS["savanna.pdf"]
 
     monkeypatch.setattr(web, "extract_quote", fake)
-    files = [(io.BytesIO(b"%PDF-good"), "good.pdf"), (io.BytesIO(b"%PDF-bad"), "bad.pdf")]
+    files = [(pdf(), "good.pdf"), (pdf(title="unreadable"), "bad.pdf")]
     page = post(client, source="upload", quotes=files).get_data(as_text=True)
     assert "bad.pdf: could not be read" in page and "Savanna Sample Medical Ltd" in page
 
@@ -168,8 +183,21 @@ def test_one_unreadable_quote_does_not_lose_the_others(client, monkeypatch):
 def test_text_from_a_quote_is_escaped(client, monkeypatch):
     quote = ANSWERS["savanna.pdf"].model_copy(update={"supplier_name": "<script>alert(1)</script>"})
     monkeypatch.setattr(web, "extract_quote", lambda data, items: quote)
-    page = post(client, source="upload", quotes=(io.BytesIO(b"%PDF-x"), "x.pdf")).get_data(as_text=True)
+    page = post(client, source="upload", quotes=(pdf(), "x.pdf")).get_data(as_text=True)
     assert "<script>alert(1)" not in page
+
+
+def test_large_uploads_and_repeat_runs_are_limited(client, monkeypatch):
+    big = post(client, source="upload", quotes=(io.BytesIO(b"%PDF-" + b"0" * 5_000_000), "big.pdf"))
+    assert big.status_code == 413 and "4 MB" in big.get_data(as_text=True)
+    monkeypatch.setattr(web, "extract_quote", lambda data, items: ANSWERS["savanna.pdf"])
+    codes = [post(client, source="samples").status_code for _ in range(web.RUNS_PER_HOUR + 1)]
+    assert codes == [200] * web.RUNS_PER_HOUR + [429]
+
+
+def test_sample_pdfs_can_be_opened_but_other_files_cannot(client):
+    assert client.get("/samples/danube.pdf").data.startswith(b"%PDF-")
+    assert client.get("/samples/../app.py").status_code == 404
 
 
 def test_score_reports_mistakes():

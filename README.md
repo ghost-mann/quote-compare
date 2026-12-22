@@ -28,6 +28,18 @@ python app.py    # http://localhost:5050
 
 "Preview without AI" needs no API access. It uses details typed in by hand, not Claude's output.
 
+## Put it online with Vercel
+
+```bash
+npx vercel login
+npx vercel link
+npx vercel env add ANTHROPIC_API_KEY production
+npx vercel deploy --prod
+```
+
+Set a low monthly spend limit in the Claude Console first, and turn off automatic top-ups. The app limits file
+size, pages and runs per visitor, but the spend limit is what caps the cost.
+
 ## Test it
 
 ```bash
@@ -42,7 +54,7 @@ python check_accuracy.py    # scores Claude on the 3 sample quotes, uses the pai
 - Three clean sample PDFs don't prove accuracy on real quotes. Test scans and long quotes before relying on it.
 - Tax and import duty aren't compared.
 - Quotes are sent to the Claude API. Get permission before uploading confidential documents.
-- It runs on your own computer and has no login, so don't put it on the internet as it is.
+- There is no login. It is a public demo, not a tool for real purchasing.
 
 ## Credit
 

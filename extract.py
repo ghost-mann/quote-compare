@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from models import Quote
 
-MODEL = "claude-opus-5-6"
+MODEL = "claude-haiku-5-5"  # small and cheap, which suits a public demo
 
 SYSTEM = """You read supplier quotes for a medical procurement team.
 
@@ -31,16 +31,13 @@ def build_prompt(request_items):
 def extract_quote(pdf_bytes, request_items, client=None):
     try:
         client = client or anthropic.Anthropic()
-        response = client.beta.messages.parse(
+        response = client.messages.parse(
             model=MODEL,
             max_tokens=16000,
             system=SYSTEM,
             thinking={"type": "adaptive"},
             output_config={"effort": "medium"},
             output_format=Quote,
-            # If a safety filter declines by mistake, the API retries on another Claude model.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
             messages=[{
                 "role": "user",
                 "content": [

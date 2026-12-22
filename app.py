@@ -1,17 +1,49 @@
 """Quote comparison web app. Run: python app.py, then open http://localhost:5050"""
+import io
+import time
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, send_from_directory
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from compare import compare_quotes
 from extract import ExtractionError, extract_quote
 from sample_data import ANSWERS, RATES, REQUEST
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
-MAX_FILES = 6
+# Limits for a public demo: they keep each request small and cheap.
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024  # Vercel rejects bodies over 4.5 MB
+MAX_FILES = 3
+MAX_PAGES = 10
+MAX_ITEMS = 20
+RUNS_PER_HOUR = 10
+recent_runs = defaultdict(deque)
 SAMPLES = Path(__file__).parent / "samples"
+
+
+def too_many_runs(visitor):
+    """Slow down repeat use. Counts reset when the server restarts, so the API spend limit is the real cap."""
+    now, runs = time.time(), recent_runs[visitor]
+    while runs and now - runs[0] > 3600:
+        runs.popleft()
+    if len(runs) >= RUNS_PER_HOUR:
+        return True
+    runs.append(now)
+    return False
+
+
+def check_pdf(name, data):
+    if not data.startswith(b"%PDF-"):
+        raise ValueError(f"{name} is not a PDF.")
+    try:
+        pages = len(PdfReader(io.BytesIO(data)).pages)
+    except (PyPdfError, ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError(f"{name} could not be opened. It may be damaged or password protected.") from None
+    if pages > MAX_PAGES:
+        raise ValueError(f"{name} has {pages} pages. The limit is {MAX_PAGES}.")
 
 
 def parse_items(text):
@@ -29,6 +61,8 @@ def parse_items(text):
         items.append({"name": name, "quantity": quantity, "unit": unit})
     if not items:
         raise ValueError("Enter at least one item.")
+    if len(items) > MAX_ITEMS or len(text) > 4000:
+        raise ValueError(f"Enter up to {MAX_ITEMS} short items.")
     return items
 
 
@@ -57,6 +91,16 @@ def index():
     return page()
 
 
+@app.get("/samples/<name>")
+def sample(name):
+    return send_from_directory(SAMPLES, name)
+
+
+@app.errorhandler(413)
+def too_large(_):
+    return page(413, errors=["Those files are too large. The limit is 4 MB in total."])
+
+
 @app.post("/compare")
 def compare():
     form = request.form
@@ -75,10 +119,11 @@ def compare():
         if len(files) > MAX_FILES:
             raise ValueError(f"Compare up to {MAX_FILES} quotes at a time.")
         for name, data in files:
-            if not data.startswith(b"%PDF-"):
-                raise ValueError(f"{name} is not a PDF.")
+            check_pdf(name, data)
     except ValueError as e:
         return page(400, form=form, errors=[str(e)])
+    if too_many_runs(request.headers.get("X-Forwarded-For", request.remote_addr)):
+        return page(429, form=form, errors=[f"This demo allows {RUNS_PER_HOUR} runs an hour. Try again later."])
 
     def read(file):
         try:
