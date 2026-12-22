@@ -1,10 +1,12 @@
-"""What we ask Claude to read from each quote. None means "the quote doesn't say"."""
+"""What we ask the AI to read from each quote. None means "the quote doesn't say"."""
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class QuoteLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     description: str = Field(description="Item as written in the quote")
     request_item: Optional[int] = Field(description="Number of the matching requested item, or null if none matches")
     quantity: Optional[float] = Field(description="Number of packs quoted, in the unit the price applies to")
@@ -19,6 +21,8 @@ class QuoteLine(BaseModel):
 
 
 class Quote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     supplier_name: str
     quote_number: Optional[str]
     quote_date: Optional[str] = Field(description="YYYY-MM-DD")

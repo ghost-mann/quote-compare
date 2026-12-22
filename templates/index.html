@@ -46,7 +46,7 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
 <body>
 <main>
 <h1>Quote comparison</h1>
-<p class="muted">Upload supplier quotes. Claude reads each PDF, then the app compares prices per unit and lists what to check before you buy.</p>
+<p class="muted">Upload supplier quotes. AI reads each PDF, then ordinary code compares prices per unit and lists what to check before you buy.</p>
 
 <form action="/compare" method="post" enctype="multipart/form-data">
   <div class="fields">
@@ -62,7 +62,7 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
     </div>
   </div>
   <label for="quotes">Your own quotes (optional)</label>
-  <small>Up to 3 PDFs, 10 pages each, 4 MB in total. This is a demo, so don't upload confidential quotes. The app sends PDFs to the Claude API and doesn't save them.</small>
+  <small>Up to 3 PDFs, 10 pages each, 4 MB in total. This is a demo, so don't upload confidential quotes. The text is sent to Groq's AI service. Scanned PDFs aren't supported.</small>
   <input type="file" id="quotes" name="quotes" accept="application/pdf" multiple>
   <div class="actions">
     <button class="main" name="source" value="samples">Read the 3 sample quotes with AI</button>
@@ -76,7 +76,7 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
 {% if errors %}<div class="note" role="alert">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
 
 {% if results %}
-{% if preview %}<div class="note"><strong>Preview:</strong> these details were typed in by hand. Claude did not read the PDFs.</div>{% endif %}
+{% if preview %}<div class="note"><strong>Preview:</strong> these details were typed in by hand. The AI did not read the PDFs.</div>{% endif %}
 <h2>Prices in USD</h2>
 <div class="scroll"><table>
   <thead><tr><th scope="col">Item</th>{% for r in results %}<th scope="col">{{ r.quote.supplier_name }}<small class="muted">{{ r.quote.quote_number or 'No quote number' }}, {{ r.quote.currency or 'currency unknown' }}</small></th>{% endfor %}</tr></thead>
@@ -106,7 +106,7 @@ blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line);
 </main>
 <script>
 document.querySelector('form').addEventListener('submit', e => {
-  if (e.submitter && e.submitter.value !== 'preview') document.getElementById('status').textContent = 'Reading the quotes. This can take up to a minute.';
+  if (e.submitter && e.submitter.value !== 'preview') document.getElementById('status').textContent = 'Reading the quotes. This usually takes a few seconds, or up to a minute when the free AI service is busy.';
   setTimeout(() => document.querySelectorAll('button').forEach(b => b.disabled = true));
 });
 window.addEventListener('pageshow', () => document.querySelectorAll('button').forEach(b => b.disabled = false));

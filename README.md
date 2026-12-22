@@ -9,11 +9,14 @@ Built as a procurement demo. The sample suppliers and quotes are fictional.
 
 ## How it works
 
-1. **Claude reads each PDF** (`extract.py`) and returns fixed fields, defined in `models.py`. If the quote
-   doesn't state something, the field is empty. Each line keeps the original text so a person can check it.
-2. **Plain Python compares the quotes** (`compare.py`). It converts pack sizes and currencies to a USD price
+1. **AI reads each quote** (`extract.py`). The app takes the text out of the PDF, and an open model
+   (gpt-oss-120b on Groq's free plan) returns the fixed fields defined in `models.py`. If the quote doesn't
+   state something, the field is empty.
+2. **The app checks the AI.** Each line must include the wording it came from. If that wording isn't in the
+   PDF, the app flags the line.
+3. **Plain Python compares the quotes** (`compare.py`). It converts pack sizes and currencies to a USD price
    per piece, re-adds the supplier's sums, and flags short quantities, expired quotes and missing details.
-3. **A person decides.** The app marks the lowest price but doesn't choose a supplier.
+4. **A person decides.** The app marks the lowest price but doesn't choose a supplier.
 
 AI is used only for reading, because quotes come in many layouts. The maths is ordinary code with tests.
 
@@ -22,38 +25,37 @@ AI is used only for reading, because quotes come in many layouts. The maths is o
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-python app.py    # http://localhost:5050
+echo "GROQ_API_KEY=your_key" > .env   # get a key at https://console.groq.com/keys
+python app.py                         # http://localhost:5050
 ```
 
-"Preview without AI" needs no API access. It uses details typed in by hand, not Claude's output.
+"Preview without AI" needs no key. It uses details typed in by hand, not the AI's output.
 
 ## Put it online with Vercel
 
 ```bash
 npx vercel login
 npx vercel link
-npx vercel env add ANTHROPIC_API_KEY production
+npx vercel env add GROQ_API_KEY production
 npx vercel deploy --prod
 ```
-
-Set a low monthly spend limit in the Claude Console first, and turn off automatic top-ups. The app limits file
-size, pages and runs per visitor, but the spend limit is what caps the cost.
 
 ## Test it
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                      # free, makes no API calls
-python check_accuracy.py    # scores Claude on the 3 sample quotes, uses the paid API
+pytest                      # makes no AI calls
+python check_accuracy.py    # scores the AI on the 3 sample quotes
 ```
 
 ## Limits
 
 - Exchange rates are typed in by the user, not fetched.
-- Three clean sample PDFs don't prove accuracy on real quotes. Test scans and long quotes before relying on it.
+- Scanned PDFs don't work, because the app reads text rather than images.
+- The free AI plan allows a limited number of requests each minute and day.
+- Three clean sample PDFs don't prove accuracy on real quotes. Test it on many more before relying on it.
 - Tax and import duty aren't compared.
-- Quotes are sent to the Claude API. Get permission before uploading confidential documents.
+- Quote text is sent to Groq. Get permission before uploading confidential documents.
 - There is no login. It is a public demo, not a tool for real purchasing.
 
 ## Credit

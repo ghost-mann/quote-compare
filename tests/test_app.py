@@ -1,9 +1,10 @@
 import io
 import json
+import re
 from datetime import date
 
-import anthropic
-import httpx2
+import groq
+import httpx
 import pytest
 from pypdf import PdfWriter
 
@@ -78,49 +79,77 @@ def test_unknown_pack_size_is_not_compared():
     assert first["cells"][0]["each"] is None and first["total"] is None
 
 
-def fake_claude(body, status=200):
+SAVANNA = (web.SAMPLES / "savanna.pdf").read_bytes()
+
+
+def fake_groq(body, status=200):
     """A real SDK client whose network calls are answered locally."""
     sent = []
 
     def reply(request):
         sent.append(json.loads(request.content))
-        return httpx2.Response(status, json=body)
+        return httpx.Response(status, json=body)
 
-    client = anthropic.Anthropic(api_key="test", max_retries=0,
-                                 http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(reply)))
+    client = groq.Groq(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
     return client, sent
 
 
-def message(text, stop="end_turn"):
-    return {"id": "msg_1", "type": "message", "role": "assistant", "model": extract.MODEL, "stop_reason": stop,
-            "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
-            "content": [{"type": "text", "text": text}] if text else []}
+def message(text):
+    return {"id": "1", "object": "chat.completion", "created": 1, "model": extract.MODEL,
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}]}
 
 
-def test_request_sends_pdf_and_schema_and_returns_a_quote():
+def test_request_sends_text_and_schema_and_returns_a_quote():
     answer = ANSWERS["savanna.pdf"]
-    client, sent = fake_claude(message(answer.model_dump_json()))
-    assert extract.extract_quote(b"%PDF-test", REQUEST, client) == answer
-    body = sent[0]
-    assert body["model"] == "claude-haiku-5-5"
-    assert body["output_config"]["format"]["type"] == "json_schema"
-    assert body["output_config"]["effort"] == "medium"
-    assert body["messages"][0]["content"][0]["source"]["media_type"] == "application/pdf"
-    assert "2. Paracetamol 500 mg tablets - 50,000 tablets" in body["messages"][0]["content"][1]["text"]
+    client, sent = fake_groq(message(answer.model_dump_json()))
+    assert extract.extract_quote(SAVANNA, REQUEST, client) == (answer, [])
+    prompt = sent[0]["messages"][1]["content"]
+    assert "2. Paracetamol 500 mg tablets - 50,000 tablets" in prompt and "57,500.00" in prompt
+    assert sent[0]["response_format"]["json_schema"]["strict"] is True
 
 
-@pytest.mark.parametrize("body,status", [
-    (message("", "refusal"), 200),
-    (message("", "schema_enforcement_failed"), 200),
-    (message('{"supplier_name": "Cut', "max_tokens"), 200),
-    ({"type": "error", "error": {"type": "authentication_error", "message": "no"}}, 401),
-    ({"type": "error", "error": {"type": "rate_limit_error", "message": "no"}}, 429),
-    ({"type": "error", "error": {"type": "api_error", "message": "no"}}, 500),
+def test_schema_follows_strict_mode_rules():
+    schema = extract.Quote.model_json_schema()
+    for part in [schema, *schema["$defs"].values()]:
+        assert part["additionalProperties"] is False
+        assert set(part["required"]) == set(part["properties"])
+
+
+def test_every_expected_line_is_really_in_the_sample_pdfs():
+    for name, answer in ANSWERS.items():
+        assert extract.unsupported_lines(answer, extract.pdf_text((web.SAMPLES / name).read_bytes())) == []
+
+
+def test_invented_lines_are_flagged():
+    answer = ANSWERS["savanna.pdf"].model_copy(deep=True)
+    answer.lines[0].source_text = "Surgical masks, box of 50"
+    client, _ = fake_groq(message(answer.model_dump_json()))
+    _, warnings = extract.extract_quote(SAVANNA, REQUEST, client)
+    assert len(warnings) == 1 and "not found in the PDF" in warnings[0]
+
+
+@pytest.mark.parametrize("body,status,text", [
+    (message(""), 200, "incomplete"),
+    (message('{"supplier_name": "Cut'), 200, "incomplete"),
+    ({"error": {"message": "no"}}, 401, "API key"),
+    ({"error": {"message": "no"}}, 429, "free AI limit"),
+    ({"error": {"message": "no"}}, 500, "error (500)"),
 ])
-def test_bad_answers_become_clear_errors(body, status):
-    client, _ = fake_claude(body, status)
-    with pytest.raises(extract.ExtractionError):
-        extract.extract_quote(b"%PDF-test", REQUEST, client)
+def test_bad_answers_become_clear_errors(body, status, text):
+    client, _ = fake_groq(body, status)
+    with pytest.raises(extract.ExtractionError, match=re.escape(text)):
+        extract.extract_quote(SAVANNA, REQUEST, client)
+
+
+def test_missing_key_scans_and_long_quotes_are_explained(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with pytest.raises(extract.ExtractionError, match="No AI key"):
+        extract.extract_quote(SAVANNA, REQUEST)
+    with pytest.raises(extract.ExtractionError, match="no readable text"):
+        extract.pdf_text(pdf().getvalue())
+    monkeypatch.setattr(extract, "MAX_CHARS", 100)
+    with pytest.raises(extract.ExtractionError, match="too long"):
+        extract.pdf_text(SAVANNA)
 
 
 def pdf(pages=1, title="x"):
@@ -136,6 +165,7 @@ def pdf(pages=1, title="x"):
 @pytest.fixture
 def client():
     web.recent_runs.clear()
+    web.read_before.clear()
     return web.app.test_client()
 
 
@@ -148,7 +178,7 @@ def post(client, **form):
 
 def test_preview_is_labelled_as_not_ai(client):
     page = post(client, source="preview").get_data(as_text=True)
-    assert "Claude did not read the PDFs" in page and "Savanna Sample Medical Ltd" in page
+    assert "The AI did not read the PDFs" in page and "Savanna Sample Medical Ltd" in page
     assert "Oral rehydration salts, 1 litre" in page  # edited item lists don't relabel the sample prices
 
 
@@ -172,27 +202,29 @@ def test_one_unreadable_quote_does_not_lose_the_others(client, monkeypatch):
     def fake(data, items):
         if b"unreadable" in data:
             raise extract.ExtractionError("could not be read")
-        return ANSWERS["savanna.pdf"]
+        return ANSWERS["savanna.pdf"], ["Check this line by hand"]
 
     monkeypatch.setattr(web, "extract_quote", fake)
     files = [(pdf(), "good.pdf"), (pdf(title="unreadable"), "bad.pdf")]
     page = post(client, source="upload", quotes=files).get_data(as_text=True)
-    assert "bad.pdf: could not be read" in page and "Savanna Sample Medical Ltd" in page
+    assert "bad.pdf: could not be read" in page and "Check this line by hand" in page and "Savanna Sample Medical Ltd" in page
 
 
 def test_text_from_a_quote_is_escaped(client, monkeypatch):
     quote = ANSWERS["savanna.pdf"].model_copy(update={"supplier_name": "<script>alert(1)</script>"})
-    monkeypatch.setattr(web, "extract_quote", lambda data, items: quote)
+    monkeypatch.setattr(web, "extract_quote", lambda data, items: (quote, []))
     page = post(client, source="upload", quotes=(pdf(), "x.pdf")).get_data(as_text=True)
     assert "<script>alert(1)" not in page
 
 
 def test_large_uploads_and_repeat_runs_are_limited(client, monkeypatch):
+    calls = []
     big = post(client, source="upload", quotes=(io.BytesIO(b"%PDF-" + b"0" * 5_000_000), "big.pdf"))
     assert big.status_code == 413 and "4 MB" in big.get_data(as_text=True)
-    monkeypatch.setattr(web, "extract_quote", lambda data, items: ANSWERS["savanna.pdf"])
+    monkeypatch.setattr(web, "extract_quote", lambda data, items: calls.append(1) or (ANSWERS["savanna.pdf"], []))
     codes = [post(client, source="samples").status_code for _ in range(web.RUNS_PER_HOUR + 1)]
     assert codes == [200] * web.RUNS_PER_HOUR + [429]
+    assert len(calls) == 3  # each sample is read once, then reused
 
 
 def test_sample_pdfs_can_be_opened_but_other_files_cannot(client):

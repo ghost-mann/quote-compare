@@ -1,6 +1,6 @@
 """The sample request, and the correct answers for the three sample PDFs, typed in by hand.
 
-Used for the no-API preview, the tests, and to score Claude in check_accuracy.py.
+Used for the no-API preview, the tests, and to score the AI in check_accuracy.py.
 All suppliers are fictional.
 """
 from models import Quote, QuoteLine

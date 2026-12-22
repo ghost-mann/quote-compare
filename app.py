@@ -1,10 +1,12 @@
 """Quote comparison web app. Run: python app.py, then open http://localhost:5050"""
+import hashlib
 import io
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, send_from_directory
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
@@ -13,6 +15,7 @@ from compare import compare_quotes
 from extract import ExtractionError, extract_quote
 from sample_data import ANSWERS, RATES, REQUEST
 
+load_dotenv()
 app = Flask(__name__)
 # Limits for a public demo: they keep each request small and cheap.
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024  # Vercel rejects bodies over 4.5 MB
@@ -21,6 +24,7 @@ MAX_PAGES = 10
 MAX_ITEMS = 20
 RUNS_PER_HOUR = 10
 recent_runs = defaultdict(deque)
+read_before = OrderedDict()  # AI results for identical PDFs and items, to save the free allowance
 SAMPLES = Path(__file__).parent / "samples"
 
 
@@ -33,6 +37,15 @@ def too_many_runs(visitor):
         return True
     runs.append(now)
     return False
+
+
+def read_quote(data, items):
+    key = hashlib.sha256(data + repr(items).encode()).hexdigest()
+    if key not in read_before:
+        read_before[key] = extract_quote(data, items)
+        if len(read_before) > 50:
+            read_before.popitem(last=False)
+    return read_before[key]
 
 
 def check_pdf(name, data):
@@ -127,16 +140,18 @@ def compare():
 
     def read(file):
         try:
-            return extract_quote(file[1], items), None
+            return read_quote(file[1], items), None
         except ExtractionError as e:
             return None, f"{file[0]}: {e}"
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(read, files))
-    quotes = [q for q, _ in outcomes if q]
+    read_ok = [r for r, _ in outcomes if r]
     errors = [e for _, e in outcomes if e]
-    results = compare_quotes(quotes, items, rates) if quotes else None
-    return page(200 if quotes else 502, form=form, results=results, items=items, errors=errors)
+    results = compare_quotes([quote for quote, _ in read_ok], items, rates) if read_ok else None
+    for result, (_, warnings) in zip(results or [], read_ok):
+        result["flags"] = warnings + result["flags"]
+    return page(200 if read_ok else 502, form=form, results=results, items=items, errors=errors)
 
 
 if __name__ == "__main__":
