@@ -17,6 +17,7 @@ from sample_data import ANSWERS, RATES, REQUEST
 
 load_dotenv()
 app = Flask(__name__)
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600  # let browsers keep the font, logo and styles
 # Limits for a public demo: they keep each request small and cheap.
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024  # Vercel rejects bodies over 4.5 MB
 MAX_FILES = 3
