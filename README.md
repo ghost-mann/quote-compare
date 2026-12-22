@@ -3,6 +3,8 @@
 Upload supplier quotes as PDFs and see them side by side: price per piece, total for the full request,
 delivery, payment terms, and a list of problems to raise with each supplier.
 
+**Try it:** https://quote-compare-pink.vercel.app
+
 Built as a procurement demo. The sample suppliers and quotes are fictional.
 
 ![The comparison page, showing the hand-typed preview data](docs/preview.png)
