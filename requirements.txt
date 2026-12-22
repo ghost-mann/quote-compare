@@ -1,0 +1,2 @@
+anthropic>=2.24
+flask>=3.1

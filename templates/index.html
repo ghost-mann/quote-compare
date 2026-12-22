@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quote comparison</title>
+<style>
+:root { --ink:#18242b; --muted:#5b6a72; --line:#d3dbde; --paper:#fff; --bg:#f1f4f4; --good:#0b6b50; --good-bg:#e0f2ea; --warn:#8a4300; --warn-bg:#fff1e0; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:32px 16px 64px; }
+h1 { font-size:1.9rem; line-height:1.2; margin:0 0 4px; }
+h2 { font-size:1.25rem; margin:36px 0 12px; }
+p { margin:0 0 12px; max-width:68ch; }
+.muted { color:var(--muted); }
+form, .panel { background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:20px; }
+.fields { display:grid; grid-template-columns:2fr 1fr; gap:20px; }
+label { display:block; font-weight:600; margin-bottom:4px; }
+small { display:block; color:var(--muted); margin-bottom:6px; }
+textarea, input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid #93a1a8; border-radius:4px; }
+.field { margin-bottom:14px; }
+.actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+button { font:inherit; font-weight:600; padding:10px 16px; border-radius:4px; border:1px solid var(--good); background:var(--paper); color:var(--good); cursor:pointer; }
+button.main { background:var(--good); color:#fff; }
+button:disabled { opacity:.6; cursor:wait; }
+:focus-visible { outline:3px solid #2b7fd1; outline-offset:2px; }
+.note { border-radius:6px; padding:12px 16px; margin:20px 0 0; background:var(--warn-bg); color:var(--warn); }
+.scroll { overflow-x:auto; background:var(--paper); border:1px solid var(--line); border-radius:6px; }
+table { border-collapse:collapse; width:100%; min-width:640px; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; vertical-align:top; padding:12px 14px; border-bottom:1px solid var(--line); }
+tr:last-child > * { border-bottom:0; }
+thead th { border-bottom:2px solid var(--ink); }
+th small, td small { font-weight:400; margin:2px 0 0; }
+.low { background:var(--good-bg); }
+.tag { color:var(--good); font-weight:700; font-size:.85rem; }
+.checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+.checks h3 { margin:0 0 8px; font-size:1.05rem; }
+.checks ul { margin:0; padding-left:18px; }
+.checks li { margin-bottom:5px; }
+details { margin-top:12px; } summary { cursor:pointer; font-weight:600; }
+blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line); color:var(--muted); font-size:.92rem; }
+@media (max-width:720px) { .fields { grid-template-columns:1fr; } button { width:100%; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Quote comparison</h1>
+<p class="muted">Upload supplier quotes. Claude reads each PDF, then the app compares prices per unit and lists what to check before you buy.</p>
+
+<form action="/compare" method="post" enctype="multipart/form-data">
+  <div class="fields">
+    <div class="field">
+      <label for="items">Items you asked for</label>
+      <small>One per line: name | quantity | unit</small>
+      <textarea id="items" name="items" rows="5">{{ form['items'] }}</textarea>
+    </div>
+    <div>
+      <div class="field"><label for="EUR">1 EUR in USD</label><input type="text" inputmode="decimal" id="EUR" name="EUR" value="{{ form['EUR'] }}"></div>
+      <div class="field"><label for="KES">1 KES in USD</label><input type="text" inputmode="decimal" id="KES" name="KES" value="{{ form['KES'] }}"></div>
+      <small>Example rates. Enter today's rates before you rely on the result.</small>
+    </div>
+  </div>
+  <label for="quotes">Supplier quotes (PDF, up to 6)</label>
+  <input type="file" id="quotes" name="quotes" accept="application/pdf" multiple>
+  <div class="actions">
+    <button class="main" name="source" value="upload">Compare my quotes</button>
+    <button name="source" value="samples">Read the 3 sample quotes with Claude</button>
+    <button name="source" value="preview">Preview without AI</button>
+  </div>
+  <p class="muted" id="status" role="status" style="margin:12px 0 0"></p>
+</form>
+
+{% if errors %}<div class="note" role="alert">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+
+{% if results %}
+{% if preview %}<div class="note"><strong>Preview:</strong> these details were typed in by hand. Claude did not read the PDFs.</div>{% endif %}
+<h2>Prices in USD</h2>
+<div class="scroll"><table>
+  <thead><tr><th scope="col">Item</th>{% for r in results %}<th scope="col">{{ r.quote.supplier_name }}<small class="muted">{{ r.quote.quote_number or 'No quote number' }}, {{ r.quote.currency or 'currency unknown' }}</small></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for item in items %}{% set i = loop.index0 %}
+  <tr><th scope="row">{{ item.name }}<small class="muted">{{ '{:,}'.format(item.quantity) }} {{ item.unit }}</small></th>
+    {% for r in results %}{% set c = r.cells[i] %}
+    <td class="{{ 'low' if c and c.lowest }}">{% if not c %}<span class="muted">Not quoted</span>{% elif c.each is none %}<span class="muted">Can't compare</span>{% else %}{{ '{:,.2f}'.format(c.cost) }}{% if c.lowest %} <span class="tag">Lowest</span>{% endif %}<small class="muted">{{ '%.4f'|format(c.each) }} each</small>{% endif %}</td>
+    {% endfor %}</tr>
+  {% endfor %}
+  <tr><th scope="row">Freight</th>{% for r in results %}<td>{% if r.quote.freight_cost is none %}<span class="muted">Not stated</span>{% elif r.quote.freight_cost == 0 %}Included{% else %}{{ '{:,.2f}'.format(r.quote.freight_cost) }} {{ r.quote.currency or '' }}{% endif %}</td>{% endfor %}</tr>
+  <tr><th scope="row">Total for the full request<small class="muted">Priced at the quantities you asked for</small></th>{% for r in results %}<td class="{{ 'low' if r.lowest }}">{% if r.total is none %}<span class="muted">Incomplete quote</span>{% else %}<strong>{{ '{:,.2f}'.format(r.total) }}</strong>{% if r.lowest %} <span class="tag">Lowest</span>{% endif %}{% endif %}</td>{% endfor %}</tr>
+  <tr><th scope="row">Delivery</th>{% for r in results %}<td>{% if r.quote.delivery_days is none %}<span class="muted">Not stated</span>{% else %}Up to {{ r.quote.delivery_days }} days{% endif %}<small class="muted">{{ r.quote.delivery_terms or '' }}</small></td>{% endfor %}</tr>
+  <tr><th scope="row">Payment</th>{% for r in results %}<td>{{ r.quote.payment_terms or 'Not stated' }}</td>{% endfor %}</tr>
+  </tbody>
+</table></div>
+
+<h2>Check before you buy</h2>
+<div class="checks">
+{% for r in results %}<section class="panel"><h3>{{ r.quote.supplier_name }}</h3>
+  {% if r.flags %}<ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul>{% else %}<p>No problems found.</p>{% endif %}
+  <details><summary>Text from the quote</summary>{% for l in r.quote.lines %}<blockquote>{{ l.source_text }}{% if l.page %} (page {{ l.page }}){% endif %}</blockquote>{% endfor %}</details>
+</section>{% endfor %}
+</div>
+{% endif %}
+</main>
+<script>
+document.querySelector('form').addEventListener('submit', e => {
+  if (e.submitter && e.submitter.value !== 'preview') document.getElementById('status').textContent = 'Reading the quotes. This can take up to a minute.';
+  setTimeout(() => document.querySelectorAll('button').forEach(b => b.disabled = true));
+});
+window.addEventListener('pageshow', () => document.querySelectorAll('button').forEach(b => b.disabled = false));
+</script>
+</body>
+</html>
