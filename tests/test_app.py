@@ -128,6 +128,32 @@ def test_invented_lines_are_flagged():
     assert len(warnings) == 1 and "not found in the PDF" in warnings[0]
 
 
+def test_doubtful_reading_is_read_again_and_the_better_one_kept():
+    good, doubtful = ANSWERS["danube.pdf"], ANSWERS["danube.pdf"].model_copy(deep=True)
+    doubtful.lines[0].pack_size = None
+    replies = [doubtful, good]
+    sent = []
+
+    def reply(request):
+        sent.append(json.loads(request.content)["reasoning_effort"])
+        return httpx.Response(200, json=message(replies[len(sent) - 1].model_dump_json()))
+
+    client = groq.Groq(api_key="test", http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    danube = (web.SAMPLES / "danube.pdf").read_bytes()
+    assert extract.extract_quote(danube, REQUEST, client) == (good, [])
+    assert sent == ["low", "medium"]
+
+
+@pytest.mark.parametrize("wording,size,ok", [
+    ("carton (10 x 100 pcs)", 1000, True), ("10 boxes x 100", 1000, True), ("10 boxes x 100", 100, False), ("tin of 1,000", 1000, True),
+    ("jar 500s", 500, True), ("tin of 1000", 100, False), ("each", 1, True),
+])
+def test_pack_size_must_appear_in_the_wording(wording, size, ok):
+    line = ANSWERS["savanna.pdf"].lines[0].model_copy(
+        update={"source_text": wording, "description": "Item", "pack_size": size})
+    assert extract.pack_size_is_supported(line) is ok
+
+
 def test_misread_pack_size_is_flagged():
     answer = ANSWERS["savanna.pdf"].model_copy(deep=True)
     answer.lines[1].pack_size = 100  # the quote says "tin of 1000"

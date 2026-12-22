@@ -13,7 +13,8 @@ class QuoteLine(BaseModel):
     request_item: Optional[int] = Field(description="Number of the matching requested item, or null if none matches")
     quantity: Optional[float] = Field(description="Number of packs quoted, in the unit the price applies to")
     pack_size: Optional[int] = Field(
-        description="Individual pieces, tablets or sachets in one priced pack. 1 if priced individually. Null if unclear"
+        description="Individual pieces, tablets or sachets in one priced pack. Multiply nested packs: a carton of 12 x 50 "
+        "is 600. 1 if priced individually. Null only if the quote gives no pack size"
     )
     unit_price: Optional[float] = Field(description="Price for one pack")
     line_total: Optional[float] = Field(description="Line total exactly as printed, even if it looks wrong")

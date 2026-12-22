@@ -57,8 +57,8 @@ def pack_size_is_supported(line):
         return True
     wording = f"{line.source_text} {line.description}"
     numbers = {int(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})+|\d+", wording)}
-    products = {int(a) * int(b) for a, b in re.findall(r"(\d+)\s*[x×*]\s*(\d+)", wording, re.IGNORECASE)}
-    return line.pack_size in numbers | products
+    products = {int(a) * int(b) for a, b in re.findall(r"(\d+)\s*[a-z]*\s*[x×*]\s*(\d+)", wording, re.IGNORECASE)}
+    return line.pack_size in (products or numbers)  # with "10 x 100", neither 10 nor 100 is the full pack
 
 
 def check_against_pdf(quote, text):
@@ -76,15 +76,32 @@ def check_against_pdf(quote, text):
     return warnings
 
 
+def problems(quote, warnings):
+    """How many things in this reading need a second look."""
+    return len(warnings) + sum(1 for line in quote.lines if line.unit_price is not None and not line.pack_size)
+
+
 def extract_quote(pdf_bytes, request_items, client=None):
-    """Return (quote, warnings)."""
+    """Return (quote, warnings). If the first reading looks doubtful, read once more and keep the better one."""
     text = pdf_text(pdf_bytes)
+    first = read_text(text, request_items, client, effort="low")
+    if not problems(*first):
+        return first
+    try:
+        second = read_text(text, request_items, client, effort="medium")
+    except ExtractionError:
+        return first
+    return min(first, second, key=lambda reading: problems(*reading))
+
+
+def read_text(text, request_items, client, effort):
     try:
         client = client or groq.Groq(timeout=60, max_retries=3)  # the SDK waits and retries when rate limited
         response = client.chat.completions.create(
             model=MODEL,
-            reasoning_effort="low",
-            max_completion_tokens=2500,
+            reasoning_effort=effort,
+            temperature=0,
+            max_completion_tokens=3000,
             messages=[
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": build_prompt(text, request_items)},
