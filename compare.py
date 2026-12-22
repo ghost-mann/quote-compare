@@ -42,7 +42,7 @@ def compare_quote(quote, request_items, rates, today):
             flags.append(f"{item['name']}: only {offered:,.0f} of {item['quantity']:,} {item['unit']} offered")
         if not line.shelf_life:
             flags.append(f"{item['name']}: shelf life is not stated")
-        cells.append({"line": line, "each": each, "cost": cost, "lowest": False})
+        cells.append({"line": line, "each": each, "cost": cost, "lowest": False, "over": None})
 
     # Does the supplier's own arithmetic add up?
     for line in quote.lines:
@@ -79,16 +79,23 @@ def compare_quote(quote, request_items, rates, today):
     total = None
     if complete:
         total = sum(cell["cost"] for cell in cells) + (quote.freight_cost or 0) * rate
-    return {"quote": quote, "cells": cells, "flags": flags, "total": total, "lowest": False}
+    return {"quote": quote, "cells": cells, "flags": flags, "total": total, "lowest": False, "over": None}
+
+
+def mark_lowest(entries, key):
+    """Mark the lowest entry and record how far above it the others are (0.1 means 10%)."""
+    priced = [e for e in entries if e and e[key] is not None]
+    if len(priced) < 2:
+        return
+    lowest = min(priced, key=lambda e: e[key])
+    lowest["lowest"] = True
+    for entry in priced:
+        entry["over"] = entry[key] / lowest[key] - 1 if lowest[key] else None
 
 
 def compare_quotes(quotes, request_items, rates, today=None):
     results = [compare_quote(q, request_items, rates, today or date.today()) for q in quotes]
     for i in range(len(request_items)):
-        priced = [r["cells"][i] for r in results if r["cells"][i] and r["cells"][i]["each"] is not None]
-        if len(priced) > 1:
-            min(priced, key=lambda cell: cell["each"])["lowest"] = True
-    totalled = [r for r in results if r["total"] is not None]
-    if len(totalled) > 1:
-        min(totalled, key=lambda r: r["total"])["lowest"] = True
+        mark_lowest([r["cells"][i] for r in results], "each")
+    mark_lowest(results, "total")
     return results

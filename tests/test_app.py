@@ -40,6 +40,14 @@ def test_total_uses_requested_quantity_and_skips_incomplete_quotes():
     assert lakeside["lowest"] and not savanna["lowest"]
 
 
+def test_prices_show_how_far_above_the_lowest_they_are():
+    savanna, danube, lakeside = results()
+    assert danube["cells"][0]["over"] == 0
+    assert savanna["cells"][0]["over"] == pytest.approx(0.0659 / 0.0528 - 1, abs=0.001)
+    assert savanna["total"] == pytest.approx(lakeside["total"] * (1 + savanna["over"]))
+    assert danube["over"] is None
+
+
 def test_freight_is_added_in_usd():
     assert results(freight_cost=1000)[0]["total"] == pytest.approx(213500 * 0.00775)
 

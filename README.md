@@ -1,4 +1,4 @@
-# Quote comparison
+# Evenquote
 
 Upload supplier quotes as PDFs and see them side by side: price per piece, total for the full request,
 delivery, payment terms, and a list of problems to raise with each supplier.

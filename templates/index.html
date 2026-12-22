@@ -3,113 +3,118 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quote comparison</title>
-<style>
-:root { --ink:#18242b; --muted:#5b6a72; --line:#d3dbde; --paper:#fff; --bg:#f1f4f4; --good:#0b6b50; --good-bg:#e0f2ea; --warn:#8a4300; --warn-bg:#fff1e0; }
-* { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
-main { max-width:1120px; margin:0 auto; padding:32px 16px 64px; }
-h1 { font-size:1.9rem; line-height:1.2; margin:0 0 4px; }
-h2 { font-size:1.25rem; margin:36px 0 12px; }
-p { margin:0 0 12px; max-width:68ch; }
-.muted { color:var(--muted); }
-form, .panel { background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:20px; }
-.fields { display:grid; grid-template-columns:2fr 1fr; gap:20px; }
-label { display:block; font-weight:600; margin-bottom:4px; }
-small { display:block; color:var(--muted); margin-bottom:6px; }
-textarea, input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid #93a1a8; border-radius:4px; }
-.field { margin-bottom:14px; }
-.actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
-button { font:inherit; font-weight:600; padding:10px 16px; border-radius:4px; border:1px solid var(--good); background:var(--paper); color:var(--good); cursor:pointer; }
-button.main { background:var(--good); color:#fff; }
-button:disabled { opacity:.6; cursor:wait; }
-a { color:var(--good); }
-:focus-visible { outline:3px solid #2b7fd1; outline-offset:2px; }
-.note { border-radius:6px; padding:12px 16px; margin:20px 0 0; background:var(--warn-bg); color:var(--warn); }
-.scroll { overflow-x:auto; background:var(--paper); border:1px solid var(--line); border-radius:6px; }
-table { border-collapse:collapse; width:100%; min-width:640px; font-variant-numeric:tabular-nums; }
-th, td { text-align:left; vertical-align:top; padding:12px 14px; border-bottom:1px solid var(--line); }
-tr:last-child > * { border-bottom:0; }
-thead th { border-bottom:2px solid var(--ink); }
-th small, td small { font-weight:400; margin:2px 0 0; }
-.low { background:var(--good-bg); }
-.tag { color:var(--good); font-weight:700; font-size:.85rem; }
-.checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
-.checks h3 { margin:0 0 8px; font-size:1.05rem; }
-.checks ul { margin:0; padding-left:18px; }
-.checks li { margin-bottom:5px; }
-details { margin-top:12px; } summary { cursor:pointer; font-weight:600; }
-blockquote { margin:8px 0; padding-left:10px; border-left:3px solid var(--line); color:var(--muted); font-size:.92rem; }
-@media (max-width:720px) { .fields { grid-template-columns:1fr; } button { width:100%; } }
-</style>
+<title>Evenquote: compare supplier quotes</title>
+<meta name="description" content="Compare supplier quotes by price per piece and see what to check before you buy.">
+<link rel="icon" href="/static/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main>
-<h1>Quote comparison</h1>
-<p class="muted">Upload supplier quotes. AI reads each PDF, then ordinary code compares prices per unit and lists what to check before you buy.</p>
+{% macro cell(value, over, low) %}
+<span class="price">{{ '{:,.2f}'.format(value) }}</span>
+{% if low or over is not none %}
+<span class="gap">{% if low %}Lowest{% else %}{{ '%.0f'|format(over * 100) }}% above lowest{% endif %}</span>{% endif %}
+{% endmacro %}
+<header class="bar"><div class="bar-in">
+  <a class="brand" href="/"><img src="/static/logo.svg" alt="">Evenquote</a>
+  <p>Supplier quote comparison for medical procurement</p>
+  <nav><a href="https://github.com/ghost-mann/quote-compare">Source code</a></nav>
+</div></header>
 
-<form action="/compare" method="post" enctype="multipart/form-data">
-  <div class="fields">
-    <div class="field">
-      <label for="items">Items you asked for</label>
-      <small>One per line: name | quantity | unit</small>
-      <textarea id="items" name="items" rows="5">{{ form['items'] }}</textarea>
+<div class="work {{ 'has-results' if results }}">
+<form class="setup" id="setup" action="/compare" method="post" enctype="multipart/form-data">
+  <section>
+    <h2>Your request</h2>
+    <label for="items">Items</label>
+    <small>One per line: name | quantity | unit</small>
+    <textarea id="items" name="items" rows="7">{{ form['items'] }}</textarea>
+  </section>
+  <section>
+    <h2>Exchange rates</h2>
+    <div class="rates">
+      <div><label for="EUR">1 EUR in USD</label><input type="text" inputmode="decimal" id="EUR" name="EUR" value="{{ form['EUR'] }}"></div>
+      <div><label for="KES">1 KES in USD</label><input type="text" inputmode="decimal" id="KES" name="KES" value="{{ form['KES'] }}"></div>
     </div>
-    <div>
-      <div class="field"><label for="EUR">1 EUR in USD</label><input type="text" inputmode="decimal" id="EUR" name="EUR" value="{{ form['EUR'] }}"></div>
-      <div class="field"><label for="KES">1 KES in USD</label><input type="text" inputmode="decimal" id="KES" name="KES" value="{{ form['KES'] }}"></div>
-      <small>Example rates. Enter today's rates before you rely on the result.</small>
-    </div>
-  </div>
-  <label for="quotes">Your own quotes (optional)</label>
-  <small>Up to 3 PDFs, 10 pages each, 4 MB in total. This is a demo, so don't upload confidential quotes. The text is sent to Groq's AI service. Scanned PDFs aren't supported.</small>
-  <input type="file" id="quotes" name="quotes" accept="application/pdf" multiple>
-  <div class="actions">
-    <button class="main" name="source" value="samples">Read the 3 sample quotes with AI</button>
+    <small>These are example rates. Enter today's rates before you rely on a result.</small>
+  </section>
+  <section>
+    <h2>Sample quotes</h2>
+    <ul class="files">
+      <li><a href="/samples/savanna.pdf">Savanna Sample Medical</a><small>Kenyan shillings, table</small></li>
+      <li><a href="/samples/danube.pdf">Danube Sample Export</a><small>Euros, European number format</small></li>
+      <li><a href="/samples/lakeside.pdf">Lakeside Sample Traders</a><small>US dollars, written as a letter</small></li>
+    </ul>
+    <button class="main" name="source" value="samples">Compare sample quotes</button>
+    <button class="plain" name="source" value="preview">Preview without AI</button>
+  </section>
+  <section>
+    <h2>Your quotes</h2>
+    <label for="quotes">PDF files</label>
+    <small>Up to 3 files, 10 pages each, 4 MB in total. Scanned PDFs aren't supported. The text is sent to Groq's AI service, so don't upload confidential quotes.</small>
+    <input type="file" id="quotes" name="quotes" accept="application/pdf" multiple>
     <button name="source" value="upload">Compare my quotes</button>
-    <button name="source" value="preview">Preview without AI</button>
-  </div>
-  <p class="muted" style="margin:14px 0 0">Sample quotes: <a href="/samples/savanna.pdf">Savanna</a>, <a href="/samples/danube.pdf">Danube</a>, <a href="/samples/lakeside.pdf">Lakeside</a>. The suppliers are fictional.</p>
-  <p class="muted" id="status" role="status" style="margin:12px 0 0"></p>
+  </section>
 </form>
 
+<main class="sheet">
+<p id="status" role="status"></p>
 {% if errors %}<div class="note" role="alert">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+{% if preview %}<div class="note"><strong>Preview:</strong> these details were typed in by hand. The AI did not read the PDFs.</div>{% endif %}
 
 {% if results %}
-{% if preview %}<div class="note"><strong>Preview:</strong> these details were typed in by hand. The AI did not read the PDFs.</div>{% endif %}
-<h2>Prices in USD</h2>
-<div class="scroll"><table>
-  <thead><tr><th scope="col">Item</th>{% for r in results %}<th scope="col">{{ r.quote.supplier_name }}<small class="muted">{{ r.quote.quote_number or 'No quote number' }}, {{ r.quote.currency or 'currency unknown' }}</small></th>{% endfor %}</tr></thead>
+<div class="head">
+  <div>
+    <h1>{{ results|length }} quote{{ 's' if results|length != 1 }} compared for {{ items|length }} item{{ 's' if items|length != 1 }}</h1>
+    {% set best = results|selectattr('lowest')|first %}
+    <p>{% if best %}{{ best.quote.supplier_name }} has the lowest complete total, USD {{ '{:,.2f}'.format(best.total) }}{% if best.flags %}, but there {{ 'is 1 point' if best.flags|length == 1 else 'are %d points'|format(best.flags|length) }} to settle first{% endif %}.{% else %}There aren't enough complete quotes to compare full totals.{% endif %}</p>
+  </div>
+  <button type="button" onclick="print()">Print comparison</button>
+</div>
+<div class="scroll" tabindex="0" role="region" aria-label="Price comparison"><table>
+  <thead><tr><th scope="col">Prices in USD</th>{% for r in results %}<th scope="col">{{ r.quote.supplier_name }}<small>{{ r.quote.quote_number or 'No quote number' }}, {{ 'quoted in ' ~ r.quote.currency if r.quote.currency else 'currency unknown' }}</small></th>{% endfor %}</tr></thead>
   <tbody>
   {% for item in items %}{% set i = loop.index0 %}
-  <tr><th scope="row">{{ item.name }}<small class="muted">{{ '{:,}'.format(item.quantity) }} {{ item.unit }}</small></th>
+  <tr><th scope="row">{{ item.name }}<small>{{ '{:,}'.format(item.quantity) }} {{ item.unit }}</small></th>
     {% for r in results %}{% set c = r.cells[i] %}
-    <td class="{{ 'low' if c and c.lowest }}">{% if not c %}<span class="muted">Not quoted</span>{% elif c.each is none %}<span class="muted">Can't compare</span>{% else %}{{ '{:,.2f}'.format(c.cost) }}{% if c.lowest %} <span class="tag">Lowest</span>{% endif %}<small class="muted">{{ '%.4f'|format(c.each) }} each</small>{% endif %}</td>
+    <td class="{{ 'low' if c and c.lowest }}">{% if not c %}<span class="muted">Not quoted</span>{% elif c.each is none %}<span class="muted">Can't compare</span>{% else %}{{ cell(c.cost, c.over, c.lowest) }}<small>{{ '%.4f'|format(c.each) }} each</small>{% endif %}</td>
     {% endfor %}</tr>
   {% endfor %}
   <tr><th scope="row">Freight</th>{% for r in results %}<td>{% if r.quote.freight_cost is none %}<span class="muted">Not stated</span>{% elif r.quote.freight_cost == 0 %}Included{% else %}{{ '{:,.2f}'.format(r.quote.freight_cost) }} {{ r.quote.currency or '' }}{% endif %}</td>{% endfor %}</tr>
-  <tr><th scope="row">Total for the full request<small class="muted">Priced at the quantities you asked for</small></th>{% for r in results %}<td class="{{ 'low' if r.lowest }}">{% if r.total is none %}<span class="muted">Incomplete quote</span>{% else %}<strong>{{ '{:,.2f}'.format(r.total) }}</strong>{% if r.lowest %} <span class="tag">Lowest</span>{% endif %}{% endif %}</td>{% endfor %}</tr>
-  <tr><th scope="row">Delivery</th>{% for r in results %}<td>{% if r.quote.delivery_days is none %}<span class="muted">Not stated</span>{% else %}Up to {{ r.quote.delivery_days }} days{% endif %}<small class="muted">{{ r.quote.delivery_terms or '' }}</small></td>{% endfor %}</tr>
+  <tr class="total"><th scope="row">Total for the full request<small>At the quantities you asked for</small></th>{% for r in results %}<td class="{{ 'low' if r.lowest }}">{% if r.total is none %}<span class="muted">Incomplete quote</span>{% else %}{{ cell(r.total, r.over, r.lowest) }}{% endif %}</td>{% endfor %}</tr>
+  <tr><th scope="row">Delivery</th>{% for r in results %}<td>{% if r.quote.delivery_days is none %}<span class="muted">Not stated</span>{% else %}Up to {{ r.quote.delivery_days }} days{% endif %}<small>{{ r.quote.delivery_terms or '' }}</small></td>{% endfor %}</tr>
   <tr><th scope="row">Payment</th>{% for r in results %}<td>{{ r.quote.payment_terms or 'Not stated' }}</td>{% endfor %}</tr>
   </tbody>
 </table></div>
 
-<h2>Check before you buy</h2>
-<div class="checks">
-{% for r in results %}<section class="panel"><h3>{{ r.quote.supplier_name }}</h3>
-  {% if r.flags %}<ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul>{% else %}<p>No problems found.</p>{% endif %}
-  <details><summary>Text from the quote</summary>{% for l in r.quote.lines %}<blockquote>{{ l.source_text }}{% if l.page %} (page {{ l.page }}){% endif %}</blockquote>{% endfor %}</details>
+<h2 class="next">Settle before you buy</h2>
+<p class="muted" style="margin:0">Ask each supplier about these points, and check the wording against the original quote.</p>
+<div class="raise">
+{% for r in results %}<section>
+  <div><h3>{{ r.quote.supplier_name }}</h3><span class="count {{ 'ok' if not r.flags }}">{{ 'No points found' if not r.flags else '1 point' if r.flags|length == 1 else '%d points'|format(r.flags|length) }}</span></div>
+  <div>{% if r.flags %}<ul>{% for f in r.flags %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+  <details><summary>Wording from the quote</summary>{% for l in r.quote.lines %}<blockquote>{{ l.source_text }}{% if l.page %} (page {{ l.page }}){% endif %}</blockquote>{% endfor %}</details></div>
 </section>{% endfor %}
 </div>
+{% else %}
+<div class="start">
+  <h1>Compare supplier quotes like for like</h1>
+  <p>Suppliers quote in different pack sizes, currencies and layouts. Evenquote turns each one into a price per piece and lists what to settle before you buy.</p>
+  <button class="main go" form="setup" name="source" value="samples">Compare 3 sample quotes</button>
+  <ol>
+    <li><strong>AI reads each PDF</strong><span>It picks out prices, pack sizes, delivery and payment terms, and leaves a blank when the quote doesn't say.</span></li>
+    <li><strong>Tested code checks and compares</strong><span>It checks the AI's reading against the PDF, converts the prices and adds up the supplier's totals again.</span></li>
+    <li><strong>You decide</strong><span>You see the lowest price next to expired offers, short quantities and missing details.</span></li>
+  </ol>
+</div>
 {% endif %}
-<p class="muted" style="margin-top:32px">Built by <a href="https://github.com/ghost-mann/quote-compare">ghost-mann</a></p>
+<footer><p>Evenquote is a demo. The sample suppliers are fictional, and AI can make mistakes, so check results against the original quotes.</p><p>Built by <a href="https://github.com/ghost-mann">ghost-mann</a></p></footer>
 </main>
+</div>
 <script>
 document.querySelector('form').addEventListener('submit', e => {
   if (e.submitter && e.submitter.value !== 'preview') document.getElementById('status').textContent = 'Reading the quotes. This usually takes a few seconds, or up to a minute when the free AI service is busy.';
-  setTimeout(() => document.querySelectorAll('button').forEach(b => b.disabled = true));
+  setTimeout(() => document.querySelectorAll('.setup button, .go').forEach(b => b.disabled = true));
 });
-window.addEventListener('pageshow', () => document.querySelectorAll('button').forEach(b => b.disabled = false));
+addEventListener('pageshow', () => { document.querySelectorAll('button').forEach(b => b.disabled = false); document.getElementById('status').textContent = ''; });
 </script>
 </body>
 </html>
